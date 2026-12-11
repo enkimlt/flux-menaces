@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flux de menaces</title>
+<meta name="theme-color" content="#1d4f91">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Flux">
+<link rel="stylesheet" href="pieces.css">
+<style>
+  :root {
+    --bg: #ffffff; --fg: #14171a; --muted: #5d6670; --line: #c9cfd6; --panel: #f1f3f5;
+    --accent: #1d4f91; --accent-fg: #ffffff;
+    --light: #e7ebf0; --dark: #8497ab; --last: #e3c45a; --good: #2f7d4f; --bad: #b3372e; --target: #b3372e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #111418; --fg: #eceff2; --muted: #9aa4af; --line: #39424c; --panel: #1b2026;
+            --accent: #7fb0ea; --accent-fg: #0d1117; --light: #aab6c3; --dark: #5d7187; --last: #c9a93f;
+            --good: #58b07c; --bad: #e0685f; --target: #e0685f; }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--fg);
+               font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { -webkit-tap-highlight-color: transparent; }
+  main { max-width: 34rem; margin: 0 auto; padding: 12px 12px 20px; min-height: 100dvh; display: flex; flex-direction: column; }
+  h1 { font-size: 1.25rem; margin: 4px 0 2px; letter-spacing: -0.01em; }
+  h2 { font-size: 0.8rem; margin: 18px 0 6px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 600; }
+  p { margin: 6px 0; }
+  .muted { color: var(--muted); }
+  .small { font-size: 0.875rem; }
+  .num { font-variant-numeric: tabular-nums; }
+  button { font: inherit; color: inherit; touch-action: manipulation; cursor: pointer; }
+  .btn { display: block; width: 100%; min-height: 56px; padding: 10px 14px; border: 1px solid var(--fg); background: var(--bg);
+         font-weight: 600; font-size: 1.05rem; border-radius: 0; }
+  .btn.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+  .btn:disabled { opacity: 0.45; cursor: default; }
+  .btn.good { background: var(--good); border-color: var(--good); color: #fff; }
+  .btn.bad { background: var(--bad); border-color: var(--bad); color: #fff; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .stack > * + * { margin-top: 10px; }
+  .link { border: 0; background: none; padding: 8px 0; color: var(--muted); text-decoration: underline; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+  th, td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line); }
+  th { font-weight: 600; color: var(--muted); font-size: 0.8rem; }
+  td.r, th.r { text-align: right; }
+  .note { border-left: 3px solid var(--line); padding: 2px 0 2px 10px; }
+  .note.warn { border-color: var(--bad); }
+  .big { font-size: 1.9rem; font-weight: 700; letter-spacing: -0.02em; }
+
+  .top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  .bar { height: 6px; background: var(--panel); margin: 8px 0 10px; }
+  .bar > i { display: block; height: 100%; width: 0; background: var(--accent); }
+  .bar.late > i { background: var(--muted); }
+  .board { display: grid; grid-template-columns: repeat(8, 1fr); width: min(100%, 62dvh); aspect-ratio: 1; margin: 0 auto;
+           border: 1px solid var(--fg); user-select: none; }
+  .sq { position: relative; padding: 0; border: 0; border-radius: 0; background: var(--light); aspect-ratio: 1; min-width: 0; }
+  .sq.d { background: var(--dark); }
+  .sq.last::before, .sq.threat::before, .sq.target::before, .sq.picked::before {
+    content: ""; position: absolute; inset: 0; pointer-events: none; }
+  .sq.last::before { background: var(--last); opacity: 0.62; }
+  .sq.threat::before { background: var(--bad); opacity: 0.45; }
+  .sq.target::before { box-shadow: inset 0 0 0 4px var(--target); background: none; opacity: 1; }
+  .sq.picked.ok::before { box-shadow: inset 0 0 0 4px var(--good); }
+  .sq.picked.ko::before { box-shadow: inset 0 0 0 4px var(--fg); }
+  .sq piece { position: absolute; inset: 0; background-size: cover; pointer-events: none; }
+  .sq .co { position: absolute; left: 2px; bottom: 1px; font-size: 0.6rem; line-height: 1; color: var(--fg); opacity: 0.55; pointer-events: none; }
+  .sq .co.f { left: auto; right: 3px; }
+  .ask { margin: 10px 0 8px; min-height: 3.2em; }
+  .ask b { display: block; font-size: 1.05rem; }
+  .actions { margin-top: auto; padding-top: 10px; }
+  .field label { display: block; font-size: 0.85rem; color: var(--muted); margin: 12px 0 4px; }
+  .field input { width: 100%; box-sizing: border-box; font: inherit; padding: 12px; border: 1px solid var(--line);
+                 border-radius: 8px; background: var(--bg); color: var(--fg); }
+  ol.steps { padding-left: 1.3em; margin: 8px 0; }
+  ol.steps li { margin: 8px 0; }
+</style>
+</head>
+<body>
+<main id="app"><p class="muted">Chargement…</p></main>
+<script src="core.js"></script>
+<script>
+(function () {
+  'use strict';
+  const C = window.FluxCore;
+  const app = document.getElementById('app');
+  const NAMES = { mat: 'Mat en un', P: 'Pion', N: 'Cavalier', B: 'Fou', R: 'Tour', Q: 'Dame', dec: 'Découverte',
+                  ra: 'Fausse alerte', rc: 'Position calme' };
+  const PIECES = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
+  const PIECE_FR = { p: 'pion', n: 'cavalier', b: 'fou', r: 'tour', q: 'dame', k: 'roi' };
+  const LOCAL_STATE = 'flux-etat', LOCAL_QUEUE = 'flux-file', LOCAL_LINK = 'flux-github';
+  const TEST_REF_MS = 10000;
+  const ARM_MS = 300;
+
+  let bank = null, state = null, db = null, storeNote = '', run = null, screen = 'boot';
+  let remoteRead = false, localOk = true, stateDirty = false, pending = [], flushing = null;
+  let authRefused = false, linked = false, known = null;
+
+  // ---------------------------------------------------------------- outils d'affichage
+  function el(tag, attrs, ...kids) {
+    const n = document.createElement(tag);
+    for (const k in (attrs || {})) {
+      if (k === 'class') n.className = attrs[k];
+      else if (k === 'text') n.textContent = attrs[k];
+      else if (k.startsWith('on')) n.addEventListener(k.slice(2), attrs[k]);
+      else if (attrs[k] !== false && attrs[k] != null) n.setAttribute(k, attrs[k] === true ? '' : attrs[k]);
+    }
+    for (const kid of kids.flat()) if (kid != null) n.append(kid);
+    return n;
+  }
+  function show(...nodes) { app.replaceChildren(...nodes.flat().filter(Boolean)); window.scrollTo(0, 0); }
+  function sec(ms) { return ms == null ? '–' : (ms / 1000).toFixed(1).replace('.', ',') + ' s'; }
+  function dayText(ts) { return new Date(ts).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' }); }
+  function daysUntil(ts) { return Math.max(0, Math.ceil((ts - Date.now()) / C.DAY)); }
+
+  // ---------------------------------------------------------------- stockage
+  // Deux règles. 1) On n'écrit jamais l'état distant sans l'avoir lu avec succès pendant cette visite, et on fusionne
+  // toujours : un état vide ne peut pas écraser le vrai après une coupure. 2) La file d'envoi et l'état vivent en
+  // mémoire, et sur l'appareil quand il l'accepte : un envoi annoncé « en attente » l'est réellement.
+  function localGet(key) { try { return JSON.parse(localStorage.getItem(key)); } catch (e) { return null; } }
+  function localSet(key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)); localOk = true; return true; } catch (e) { localOk = false; return false; }
+  }
+  function timeout(promise, ms) {
+    return Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject({ code: 'unavailable' }), ms))]);
+  }
+  // Dépôt GitHub privé comme stockage : un fichier JSON par document, écrit par l'API « contents ». Même forme
+  // d'appel que le stockage Claude (doc(...).get / set), pour que les règles ci-dessus s'appliquent telles quelles.
+  function utf8ToB64(text) {
+    let bin = '';
+    new TextEncoder().encode(text).forEach((b) => { bin += String.fromCharCode(b); });
+    return btoa(bin);
+  }
+  function b64ToUtf8(b64) {
+    return new TextDecoder().decode(Uint8Array.from(atob(b64.replace(/\s/g, '')), (ch) => ch.charCodeAt(0)));
+  }
+  function githubStore(link) {
+    const base = 'https://api.github.com/repos/' + encodeURIComponent(link.o) + '/' + encodeURIComponent(link.r) + '/contents/';
+    const shas = {};
+    async function call(method, path, body) {
+      const resp = await fetch(base + path + '.json', {
+        method, cache: 'no-store', body: body ? JSON.stringify(body) : undefined,
+        headers: { Authorization: 'Bearer ' + link.t, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' } });
+      // 403 avec un quota épuisé : trop d'appels, le jeton reste bon ; on réessaiera plus tard.
+      authRefused = resp.status === 401 || (resp.status === 403 && resp.headers.get('x-ratelimit-remaining') !== '0');
+      return resp;
+    }
+    function doc(path) {
+      return {
+        async get() {
+          const resp = await call('GET', path);
+          if (resp.status === 404) { delete shas[path]; return { exists: false, data: () => null }; }
+          if (!resp.ok) throw { code: 'http-' + resp.status };
+          const meta = await resp.json();
+          const data = JSON.parse(b64ToUtf8(meta.content));
+          shas[path] = meta.sha;
+          return { exists: true, data: () => data };
+        },
+        // once : document jamais réécrit (une séance) ; s'il existe déjà, l'envoi précédent était arrivé.
+        async set(data, once) {
+          const body = { message: 'flux : ' + path, content: utf8ToB64(JSON.stringify(data)) };
+          if (shas[path]) body.sha = shas[path];
+          const resp = await call('PUT', path, body);
+          if (resp.status === 422 && once) return;
+          if (resp.status === 409 || resp.status === 422) { delete shas[path]; throw { code: 'conflict' }; }
+          if (!resp.ok) throw { code: 'http-' + resp.status };
+          const meta = await resp.json();
+          if (meta && meta.content && meta.content.sha) shas[path] = meta.content.sha;
+        },
+      };
+    }
+    return { doc, collection: (name) => ({ doc: (id) => doc(name + '/' + id) }) };
+  }
+  // Appairage : l'adresse ouverte une fois porte le dépôt et le jeton après « #lien= ». On les range sur l'appareil
+  // et on les retire aussitôt de la barre d'adresse.
+  function readLink() {
+    const m = /^#lien=([A-Za-z0-9_-]+)$/.exec(location.hash || '');
+    if (m) {
+      try {
+        const link = JSON.parse(b64ToUtf8(m[1].replace(/-/g, '+').replace(/_/g, '/')));
+        if (link && typeof link.o === 'string' && typeof link.r === 'string' && typeof link.t === 'string') localSet(LOCAL_LINK, link);
+      } catch (e) { /* lien illisible : on garde l'ancien */ }
+      try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { location.hash = ''; }
+    }
+    const link = localGet(LOCAL_LINK);
+    return link && link.o && link.r && link.t ? link : null;
+  }
+  async function openStore() {
+    const link = readLink();
+    if (link) { db = githubStore(link); linked = true; return; }
+    try {
+      db = window.claude && window.claude.use ? await timeout(window.claude.use('db'), 11000) : null;
+    } catch (e) { db = null; }
+  }
+  async function readRemote() {
+    if (!db) return false;
+    try {
+      const snap = await timeout(db.doc('flux/etat').get(), 10000);
+      const merged = C.merge(state, snap.exists ? JSON.parse(JSON.stringify(snap.data())) : null);
+      if (merged) state = merged;
+      remoteRead = true;
+      return true;
+    } catch (e) { return false; }
+  }
+  async function loadState() {
+    const q = localGet(LOCAL_QUEUE);
+    if (Array.isArray(q) && !pending.length) pending = q;
+    const local = localGet(LOCAL_STATE);
+    if (!state) state = C.merge(local, null);
+    const read = await readRemote();
+    storeNote = !db ? 'Appareil non relié : état et résultats restent sur cet appareil.'
+      : authRefused ? 'GitHub refuse le jeton de cet appareil (expiré ou retiré) : refais l’appairage. Tes résultats sont gardés ici en attendant.'
+      : read ? '' : 'Stockage injoignable pour l’instant : tu peux t’entraîner, l’envoi se fera au retour du réseau.';
+    if (!state && (read || !db)) state = C.newState(crypto.getRandomValues(new Uint32Array(1))[0], Date.now());
+    if (read && C.isState(local)) stateDirty = true;          // la copie de l'appareil a pu apporter du neuf
+  }
+  async function pushState(retried) {
+    if (!db || !state) return false;
+    if (!stateDirty) return true;
+    if (!remoteRead && !(await readRemote())) return false;   // jamais d'écriture sans lecture réussie
+    try {
+      await timeout(db.doc('flux/etat').set(JSON.parse(JSON.stringify(state))), 10000);
+      stateDirty = false;
+      localSet(LOCAL_STATE, state);
+      return true;
+    } catch (e) {
+      if (e && e.code === 'conflict') {                       // un autre appareil a écrit entre-temps : relire et fusionner
+        remoteRead = false;
+        if (!retried) return pushState(true);
+      }
+      return false;
+    }
+  }
+  function markState() {
+    state.updated = Date.now();
+    stateDirty = true;
+    localSet(LOCAL_STATE, state);
+  }
+  function flushQueue() {                                      // un seul envoi à la fois
+    if (flushing) return flushing;
+    flushing = (async () => {
+      while (db && pending.length) {
+        const head = pending[0];
+        try { await timeout(db.collection('seances').doc(head.id).set(head.body, true), 10000); } catch (e) { break; }
+        pending = pending.filter((x) => x.id !== head.id);
+        localSet(LOCAL_QUEUE, pending);
+      }
+      return pending.length;
+    })();
+    flushing.then(() => { flushing = null; }, () => { flushing = null; });
+    return flushing;
+  }
+  async function syncAll() {
+    const left = await flushQueue();
+    const ok = await pushState();
+    return { left, ok };
+  }
+  async function saveSession(body) {
+    pending.push({ id: 's' + body.t + '-' + Math.floor(Math.random() * 1e6), body });
+    localSet(LOCAL_QUEUE, pending);
+    markState();
+    if (!db) {
+      return localOk ? 'Appareil non relié : résultats gardés sur cet appareil seulement.'
+        : 'Aucun stockage disponible ici : ces résultats seront perdus à la fermeture de la page.';
+    }
+    const { left, ok } = await syncAll();
+    if (!left && ok) return 'Résultats enregistrés.';
+    if (authRefused) {
+      return 'GitHub refuse le jeton de cet appareil (expiré ou retiré) : résultats gardés ici, refais l’appairage depuis l’accueil.';
+    }
+    return localOk ? 'Hors connexion : envoi en attente, repris au retour du réseau ou à la prochaine ouverture.'
+      : 'Hors connexion, et cet appareil refuse le stockage local : envoi en attente tant que cette page reste ouverte.';
+  }
+
+  // ---------------------------------------------------------------- échiquier
+  function parseFen(fen) {
+    const [placement, turn] = fen.split(' ');
+    const squares = {};
+    placement.split('/').forEach((row, r) => {
+      let file = 0;
+      for (const ch of row) {
+        if (ch >= '1' && ch <= '8') file += Number(ch);
+        else { squares['abcdefgh'[file] + (8 - r)] = ch; file += 1; }
+      }
+    });
+    return { squares, white: turn === 'w' };
+  }
+  function boardNode(item, onPick) {
+    const pos = parseFen(item.f);
+    const files = pos.white ? 'abcdefgh' : 'hgfedcba';
+    const ranks = pos.white ? [8, 7, 6, 5, 4, 3, 2, 1] : [1, 2, 3, 4, 5, 6, 7, 8];
+    const last = [item.l.slice(0, 2), item.l.slice(2, 4)];
+    const node = el('div', { class: 'board', role: 'group', 'aria-label': 'Échiquier', 'data-item': item.id });
+    for (const rank of ranks) {
+      for (const file of files) {
+        const name = file + rank;
+        const ch = pos.squares[name];
+        const dark = ('abcdefgh'.indexOf(file) + rank) % 2 === 1;
+        const label = name + (ch ? ' ' + PIECE_FR[ch.toLowerCase()] + (ch === ch.toUpperCase() ? ' blanc' : ' noir') : '');
+        const sq = el('button', { class: 'sq' + (dark ? ' d' : '') + (last.includes(name) ? ' last' : ''), type: 'button',
+                                  'data-sq': name, 'aria-label': label, onclick: () => onPick && onPick(name) });
+        if (ch) sq.append(el('piece', { class: PIECES[ch.toLowerCase()] + (ch === ch.toUpperCase() ? ' white' : ' black') }));
+        if (file === files[0]) sq.append(el('span', { class: 'co', text: String(rank) }));
+        if (rank === ranks[7]) sq.append(el('span', { class: 'co f', text: file }));
+        node.append(sq);
+      }
+    }
+    return node;
+  }
+  function mark(board, squares, cls) {
+    for (const s of squares) { const n = board.querySelector('[data-sq="' + s + '"]'); if (n) n.className += ' ' + cls; }
+  }
+  function explain(item) {
+    if (item.k === 'r') return item.c === 'ra' ? 'Rien n’était menacé : ce que la pièce attaque est défendu.' : 'Rien n’était menacé.';
+    const pos = parseFen(item.f);
+    const from = item.th.slice(0, 2), to = item.th.slice(2, 4);
+    const who = pos.squares[from] ? PIECE_FR[pos.squares[from].toLowerCase()] : 'pièce';
+    if (item.c === 'mat') return 'Menace de mat : ' + who + ' ' + from + ' va en ' + to + '.';
+    const victim = pos.squares[to] ? PIECE_FR[pos.squares[to].toLowerCase()] : 'pièce';
+    return 'Menace : ' + who + ' ' + from + ' prend ' + victim + ' ' + to + '.';
+  }
+
+  // ---------------------------------------------------------------- accueil
+  function linkButton() {
+    return el('button', { class: 'btn', type: 'button', text: 'Relier cet appareil', onclick: () => pairing() });
+  }
+  function blocked() {
+    screen = 'blocked';
+    show(el('h1', { text: 'Flux de menaces' }),
+      el('p', { class: 'note warn', text: authRefused
+        ? 'GitHub refuse le jeton de cet appareil (expiré ou retiré) : refais l’appairage. Rien n’est lancé tant que ton état n’est pas relu, pour ne pas l’écraser.'
+        : 'Ton état n’a pas pu être lu (connexion absente ou stockage injoignable). Rien n’est lancé tant qu’il n’est pas relu, pour ne pas l’écraser.' }),
+      el('div', { class: 'actions stack' }, el('button', { class: 'btn primary', type: 'button', text: 'Réessayer',
+        onclick: async (e) => { e.target.disabled = true; await loadState(); home(); } }),
+        authRefused ? linkButton() : null));
+  }
+
+  // ---------------------------------------------------------------- relier l'appareil à GitHub
+  // Renvoie '' si l'appareil est relié, sinon la raison. L'écriture est essayée pour de bon : un jeton en lecture
+  // seule ne se découvre pas autrement.
+  async function tryLink(link) {
+    const headers = { Authorization: 'Bearer ' + link.t, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' };
+    const base = 'https://api.github.com/repos/' + encodeURIComponent(link.o) + '/' + encodeURIComponent(link.r);
+    const refused = 'GitHub refuse ce jeton : vérifie que tu l’as copié en entier.';
+    try {
+      let resp = await timeout(fetch(base, { cache: 'no-store', headers }), 10000);
+      if (resp.status === 401) return refused;
+      if (!resp.ok) return 'Ce jeton ne donne pas accès au dépôt « ' + link.r + ' » : à sa création, choisis « Only select repositories » puis ce dépôt.';
+      const id = 'a' + Date.now() + '-' + Math.floor(Math.random() * 1e6);
+      resp = await timeout(fetch(base + '/contents/appareils/' + id + '.json', { method: 'PUT', cache: 'no-store', headers,
+        body: JSON.stringify({ message: 'flux : appareil relié', content: utf8ToB64(JSON.stringify({ t: Date.now() })) }) }), 10000);
+      if (resp.status === 401) return refused;
+      if (!resp.ok) return 'Ce jeton est en lecture seule : la permission « Contents » doit être sur « Read and write ».';
+    } catch (e) {
+      return 'GitHub est injoignable pour l’instant : vérifie ta connexion et réessaie.';
+    }
+    if (!localSet(LOCAL_LINK, link)) return 'Cet appareil refuse le stockage local : impossible de le relier.';
+    return '';
+  }
+  async function pairing() {
+    screen = 'pairing';
+    if (!known) {
+      try {
+        const resp = await timeout(fetch('lien.json', { cache: 'no-store' }), 5000);
+        if (resp.ok) known = await resp.json();
+      } catch (e) { /* pas de dépôt annoncé : saisie à la main */ }
+    }
+    const current = localGet(LOCAL_LINK) || {};
+    const preset = { o: (known && known.o) || current.o || '', r: (known && known.r) || current.r || '' };
+    const text = { type: 'text', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' };
+    const owner = el('input', Object.assign({ id: 'p-owner', value: preset.o }, text));
+    const repo = el('input', Object.assign({ id: 'p-repo', value: preset.r }, text));
+    const token = el('input', { id: 'p-token', type: 'password', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
+    const status = el('p', { class: 'note warn', role: 'status', hidden: true });
+    const tokenUrl = 'https://github.com/settings/personal-access-tokens/new?name=' + encodeURIComponent('Flux de menaces')
+      + '&description=' + encodeURIComponent('Un appareil du flux de menaces') + '&contents=write'
+      + (preset.o ? '&target_name=' + encodeURIComponent(preset.o) : '');
+    const go = el('button', { class: 'btn primary', type: 'button', text: 'Relier', onclick: async () => {
+      const link = { o: owner.value.trim(), r: repo.value.trim(), t: token.value.trim() };
+      status.hidden = false;
+      if (!link.o || !link.r || !link.t) { status.textContent = 'Il manque le compte, le dépôt ou le jeton.'; return; }
+      go.disabled = true;
+      status.textContent = 'Vérification du jeton…';
+      const why = await tryLink(link);
+      if (why) { status.textContent = why; go.disabled = false; return; }
+      db = githubStore(link); linked = true; authRefused = false; remoteRead = false;
+      await loadState();
+      home('Appareil relié : tes résultats sont rangés dans ton dépôt GitHub.');
+      resync();
+    } });
+    show(
+      el('h1', { text: 'Relier cet appareil' }),
+      el('p', { class: 'muted small', text: 'Une fois relié, cet appareil range tes résultats dans ton dépôt privé GitHub : ton coach les relève, et tes autres appareils suivent le même état.' }),
+      el('ol', { class: 'steps' },
+        el('li', null, 'Sur GitHub, crée un jeton pour cet appareil : ',
+          el('a', { href: tokenUrl, target: '_blank', rel: 'noopener', text: 'créer le jeton' }), '.'),
+        el('li', { text: 'Dans « Repository access », choisis « Only select repositories » puis le dépôt' + (preset.r ? ' « ' + preset.r + ' »' : ' de données') + '. Dans « Permissions », « Contents » doit être sur « Read and write ».' }),
+        el('li', { text: 'Génère le jeton, copie-le, reviens ici et colle-le.' })),
+      el('div', { class: 'field', hidden: !!(known && known.o && known.r) },
+        el('label', { for: 'p-owner', text: 'Compte GitHub' }), owner,
+        el('label', { for: 'p-repo', text: 'Dépôt de données' }), repo),
+      el('div', { class: 'field' }, el('label', { for: 'p-token', text: 'Jeton' }), token),
+      status,
+      el('div', { class: 'actions stack' }, go,
+        el('button', { class: 'btn', type: 'button', text: 'Retour', onclick: () => home() })));
+  }
+  function home(message) {
+    run = null;
+    if (!state) return blocked();
+    screen = 'home';
+    const due = C.testDue(state, Date.now());
+    const first = state.tests.length === 0;
+    const waiting = pending.length;
+    const rows = C.CATS_MENACE.map((c) => {
+      const cat = state.cats[c];
+      const group = state.released || state.active.includes(c) ? '' : 'en attente';
+      const rest = cat.due > Date.now() ? 'repos, ' + daysUntil(cat.due) + ' j' : (group || 'en cours');
+      return el('tr', null, el('td', { text: NAMES[c] }), el('td', { class: 'r num', text: String(cat.lvl) + ' / 3' }),
+                el('td', { class: 'r num', text: cat.seen ? Math.round(100 * cat.ok / cat.seen) + ' %' : '–' }),
+                el('td', { class: 'r', text: rest }));
+    });
+    const last = state.tests[state.tests.length - 1];
+    show(
+      el('h1', { text: 'Flux de menaces' }),
+      el('p', { class: 'muted small', text: 'Le dernier coup adverse est surligné. Touche la pièce menacée, ou « Rien », ou « Mat ».' }),
+      message ? el('p', { class: 'note', text: message }) : null,
+      storeNote ? el('p', { class: 'note warn small', text: storeNote }) : null,
+      !db || authRefused ? linkButton() : null,
+      waiting ? el('p', { class: 'note warn small', text: waiting + ' séance(s) en attente d’envoi.' })
+        : (db && stateDirty && storeNote ? el('p', { class: 'note warn small', text: 'État en attente d’envoi.' }) : null),
+      el('div', { class: 'stack', style: 'margin-top:14px' },
+        first ? el('p', { class: 'note', text: 'Commence par le test initial : 40 positions, sans correction. Il sert de point de départ.' }) : null,
+        el('button', { class: 'btn primary', type: 'button', disabled: first, onclick: () => start('seance'),
+                       text: 'Séance · 30 positions' }),
+        el('button', { class: 'btn' + (first ? ' primary' : ''), type: 'button', disabled: !due, onclick: () => start('test'),
+                       text: first ? 'Test initial · 40 positions' : 'Test · 40 positions' }),
+        !first ? el('p', { class: 'muted small', text: due ? 'Un test est à faire (tous les 21 jours).'
+          : 'Prochain test à partir du ' + dayText(last.t + C.TEST_EVERY_DAYS * C.DAY) + '.' }) : null),
+      el('h2', { text: 'Catégories de menace' }),
+      el('table', null, el('thead', null, el('tr', null, el('th', { text: 'Attaquant' }), el('th', { class: 'r', text: 'Niveau' }),
+        el('th', { class: 'r', text: 'Justes' }), el('th', { class: 'r', text: 'État' }))), el('tbody', null, rows)),
+      el('p', { class: 'muted small', text: state.released ? 'Toutes les catégories sont entraînées.'
+        : 'Quatre catégories sont entraînées, trois attendent le deuxième test : la comparaison dira si l’entraînement a un effet propre.' }),
+      el('h2', { text: 'Tests' }),
+      state.tests.length ? el('table', null, el('thead', null, el('tr', null, el('th', { text: 'Date' }), el('th', { class: 'r', text: 'Entraînées' }),
+        el('th', { class: 'r', text: 'En attente' }), el('th', { class: 'r', text: 'Sans menace' }), el('th', { class: 'r', text: 'Médian' }))),
+        el('tbody', null, state.tests.map((t) => el('tr', null, el('td', { text: dayText(t.t) }),
+          el('td', { class: 'r num', text: t.entrainees.ok + ' / ' + t.entrainees.n }), el('td', { class: 'r num', text: t.attente.ok + ' / ' + t.attente.n }),
+          el('td', { class: 'r num', text: t.rien.ok + ' / ' + t.rien.n }), el('td', { class: 'r num', text: sec(t.medianMs) })))))
+        : el('p', { class: 'muted small', text: 'Aucun test pour l’instant.' }),
+      el('p', { class: 'muted small', text: 'Banque du ' + bank.v + ' : ' + bank.items.length + ' positions. Séances faites : ' + state.sessions + '.' })
+    );
+  }
+
+  // ---------------------------------------------------------------- déroulé
+  function start(mode) {
+    const rand = C.rng(crypto.getRandomValues(new Uint32Array(1))[0]);
+    let items, maintenance = false;
+    if (mode === 'test') items = C.composeTest(state, bank.items, rand);
+    else ({ items, maintenance } = C.composeSession(state, bank.items, Date.now(), rand));
+    if (!items.length) return home('Plus de positions disponibles pour ce mode : la banque doit être renouvelée.');
+    run = { mode, items, maintenance, i: 0, results: [], mastered: [], t0: Date.now(), token: 0,
+            snapshot: JSON.stringify(state) };
+    question();
+  }
+  function question() {
+    screen = 'run';
+    run.token += 1;
+    const token = run.token;
+    const item = run.items[run.i];
+    const target = run.mode === 'test' ? TEST_REF_MS : C.TARGET_MS[state.cats[item.c].lvl];
+    let answered = false;
+    const fill = el('i');
+    const bar = el('div', { class: 'bar' }, fill);
+    const board = boardNode(item, (name) => answer(name));
+    const rien = el('button', { class: 'btn', type: 'button', text: 'Rien', onclick: () => answer('rien') });
+    const mat = el('button', { class: 'btn', type: 'button', text: 'Mat', onclick: () => answer('mat') });
+    const ask = el('div', { class: 'ask' }, el('b', { text: 'Qu’est-ce qui est menacé ?' }),
+      el('span', { class: 'muted small', text: 'Dernier coup : ' + item.l.slice(0, 2) + ' → ' + item.l.slice(2, 4) + '. Trait aux ' + (parseFen(item.f).white ? 'Blancs' : 'Noirs') + '.' }));
+    const actions = el('div', { class: 'actions row' }, rien, mat);
+    show(
+      el('div', { class: 'top' }, el('span', { class: 'num', text: (run.i + 1) + ' / ' + run.items.length + (run.mode === 'test' ? ' · test' : '') }),
+        el('button', { class: 'link small', type: 'button', text: 'Quitter', onclick: quit })),
+      bar, board, ask, actions);
+    const began = performance.now();
+    let frame = requestAnimationFrame(function tick() {
+      const ratio = (performance.now() - began) / target;
+      fill.style.width = Math.min(100, ratio * 100) + '%';
+      if (ratio >= 1) bar.className = 'bar late';
+      if (!answered) frame = requestAnimationFrame(tick);
+    });
+
+    function answer(a) {
+      if (answered || performance.now() - began < ARM_MS) return;     // une double touche ne répond pas deux fois
+      answered = true;
+      cancelAnimationFrame(frame);
+      const ms = Math.round(performance.now() - began);
+      const ok = C.isCorrect(item, a);
+      run.results.push({ id: item.id, c: item.c, ok: ok ? 1 : 0, ms, a });
+      if (run.mode === 'test') return next();
+      const res = C.applyAnswer(state, item, ok, ms, Date.now());
+      if (res.mastered) run.mastered.push(item.c);
+      const picked = a === 'rien' ? rien : a === 'mat' ? mat : null;
+      if (picked) picked.className = 'btn ' + (ok ? 'good' : 'bad');
+      else mark(board, [a], 'picked ' + (ok ? 'ok' : 'ko'));
+      if (ok) return setTimeout(() => { if (run && run.token === token) next(); }, 420);
+      if (item.th) mark(board, [item.th.slice(0, 2)], 'threat');
+      if (item.k === 'm') mark(board, item.c === 'mat' ? [item.th.slice(2, 4)] : item.t, 'target');
+      ask.replaceChildren(el('b', { text: 'Raté.' }), el('span', { text: explain(item) }));
+      actions.className = 'actions';
+      actions.replaceChildren(el('button', { class: 'btn primary', type: 'button', text: 'Suivant', onclick: next }));
+    }
+  }
+  function next() {
+    if (!run) return;
+    run.i += 1;
+    if (run.i < run.items.length) return question();
+    finish();
+  }
+  function quit() {
+    if (!run) return home();
+    screen = 'quit';
+    run.token += 1;                                              // annule un passage automatique en cours
+    run.results = run.results.slice(0, run.i);
+    show(el('h1', { text: 'Quitter ?' }),
+      el('p', { class: 'muted', text: 'Les réponses déjà données ne seront pas comptées.' + (run.mode === 'test' ? ' Les positions déjà montrées ne resserviront pas dans un test.' : '') }),
+      el('div', { class: 'stack' },
+        el('button', { class: 'btn', type: 'button', text: 'Continuer', onclick: question }),
+        el('button', { class: 'btn', type: 'button', text: 'Quitter sans enregistrer', onclick: abandon })));
+  }
+  async function abandon() {
+    const done = run;
+    run = null;
+    state = C.normalize(JSON.parse(done.snapshot), 0, Date.now());        // l'état d'avant la séance
+    if (done.mode === 'test') {
+      state.usedTest = state.usedTest.concat(done.items.slice(0, done.i + 1).map((i) => i.id));
+      markState();
+      pushState();
+    }
+    home();
+  }
+
+  async function finish() {
+    const done = run;
+    run = null;
+    screen = 'end';
+    const sum = C.summarize(done.results);
+    const now = Date.now();
+    const body = { t: now, mode: done.mode, v: bank.v, n: sum.n, ok: sum.ok, medianMs: sum.medianMs, maintenance: done.maintenance,
+                   dureeMs: now - done.t0, items: done.results.map((r) => ({ i: r.id, c: r.c, o: r.ok, ms: r.ms, a: r.a })) };
+    let groups = null;
+    if (done.mode === 'test') { C.recordTest(state, done.results, now); groups = state.tests[state.tests.length - 1]; body.groupes = groups; }
+    else state.sessions += 1;
+    const status = el('p', { class: 'note small', text: 'Enregistrement…' });
+    const rows = Object.keys(sum.byCat).sort((a, b) => Object.keys(NAMES).indexOf(a) - Object.keys(NAMES).indexOf(b)).map((c) =>
+      el('tr', null, el('td', { text: NAMES[c] }), el('td', { class: 'r num', text: sum.byCat[c].ok + ' / ' + sum.byCat[c].n }),
+         el('td', { class: 'r num', text: sec(sum.byCat[c].medianMs) })));
+    const previous = done.mode === 'test' && state.tests.length > 1 ? state.tests[state.tests.length - 2] : null;
+    show(
+      el('h1', { text: done.mode === 'test' ? 'Test terminé' : 'Séance terminée' }),
+      el('p', { class: 'big num', text: sum.ok + ' / ' + sum.n }),
+      el('p', { class: 'muted', text: 'Temps médian : ' + sec(sum.medianMs) + (done.maintenance ? ' · séance d’entretien (toutes les catégories étaient au repos)' : '') }),
+      done.mastered.length ? el('p', { class: 'note', text: 'Niveau passé : ' + done.mastered.map((c) => NAMES[c]).join(', ') + '.' }) : null,
+      groups ? el('p', { class: 'note', text: 'Entraînées ' + groups.entrainees.ok + ' / ' + groups.entrainees.n + ' · en attente ' + groups.attente.ok + ' / ' + groups.attente.n +
+        ' · sans menace ' + groups.rien.ok + ' / ' + groups.rien.n + (previous ? '. Test précédent : ' + previous.entrainees.ok + ' / ' + previous.entrainees.n + ', ' +
+        previous.attente.ok + ' / ' + previous.attente.n + ', ' + previous.rien.ok + ' / ' + previous.rien.n + '.' : '.') }) : null,
+      el('h2', { text: 'Par catégorie' }),
+      el('table', null, el('thead', null, el('tr', null, el('th', { text: 'Catégorie' }), el('th', { class: 'r', text: 'Justes' }), el('th', { class: 'r', text: 'Médian' }))),
+         el('tbody', null, rows)),
+      status,
+      el('div', { class: 'actions stack' },
+        done.mode === 'seance' ? el('button', { class: 'btn primary', type: 'button', text: 'Encore une séance', onclick: () => start('seance') }) : null,
+        el('button', { class: 'btn', type: 'button', text: 'Accueil', onclick: () => home() })));
+    status.textContent = await saveSession(body);
+  }
+
+  // ---------------------------------------------------------------- démarrage
+  async function boot() {
+    try {
+      const resp = await fetch('items.json');
+      bank = await resp.json();
+      if (!bank || !Array.isArray(bank.items) || !bank.items.length) throw new Error('banque vide');
+    } catch (e) {
+      return show(el('h1', { text: 'Flux de menaces' }), el('p', { class: 'note warn', text: 'La banque de positions n’a pas pu être chargée. Vérifie ta connexion et rouvre la page.' }));
+    }
+    await openStore();
+    await loadState();
+    home();
+    resync();
+  }
+  function resync() {
+    if (!state) return;
+    syncAll().then(() => { if (screen === 'home') home(); });
+  }
+  window.addEventListener('online', resync);
+  if ('serviceWorker' in navigator && window.isSecureContext) {         // hors connexion : la page et la banque restent ouvrables
+    try { navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) { /* refusé dans un cadre : sans effet */ }
+  }
+  setInterval(() => { if (state && (pending.length || stateDirty)) resync(); }, 30000);
+  boot();
+})();
+</script>
+</body>
+</html>
